@@ -1,0 +1,898 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>โปรแกรมจัดการการเงิน</title>
+<meta name="theme-color" content="#3358d4">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #fff; --text: #1d2330; --muted: #6b7385; --line: #e3e6ec;
+    --income: #1a9b62; --expense: #d64545; --accent: #3358d4; --accent-soft: #e8edfc; --transfer: #8a6d1f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14171d; --card: #1d2129; --text: #e7e9ee; --muted: #9098a9; --line: #2c313b;
+      --income: #3cc488; --expense: #f06b6b; --accent: #7d97f2; --accent-soft: #252d45; --transfer: #e0bd5c; }
+  }
+  :root[data-theme=light] { --bg: #f5f6f8; --card: #fff; --text: #1d2330; --muted: #6b7385; --line: #e3e6ec;
+    --income: #1a9b62; --expense: #d64545; --accent: #3358d4; --accent-soft: #e8edfc; --transfer: #8a6d1f; }
+  :root[data-theme=dark] { --bg: #14171d; --card: #1d2129; --text: #e7e9ee; --muted: #9098a9; --line: #2c313b;
+    --income: #3cc488; --expense: #f06b6b; --accent: #7d97f2; --accent-soft: #252d45; --transfer: #e0bd5c; }
+  * { box-sizing: border-box; min-width: 0; }
+  body { margin: 0; font-family: "Sarabun", "Noto Sans Thai", "Leelawadee UI", system-ui, sans-serif;
+    background: var(--bg); color: var(--text); font-size: 15px; overflow-x: clip; }
+  header { background: var(--card); border-bottom: 1px solid var(--line); padding: 14px 20px;
+    display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+  header h1 { margin: 0; font-size: 20px; }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px; display: grid; gap: 16px; }
+  /* Keep the most common task near the top of the page. */
+  main > .stats { order: 1; }
+  main > .grid2 { order: 2; }
+  main > #accountsSection { order: 3; }
+  main > #chartSection { order: 5; }
+  main > #historySection { order: 6; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .card h2 { margin: 0 0 12px; font-size: 16px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
+  .stat .label { color: var(--muted); font-size: 13px; }
+  .stat .value { font-size: clamp(20px, 4vw, 26px); font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .income { color: var(--income); } .expense { color: var(--expense); } .transfer { color: var(--transfer); }
+  .grid2 { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 16px; }
+  @media (max-width: 800px) { .grid2 { grid-template-columns: minmax(0,1fr); } }
+  form .row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px; margin-bottom: 10px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  input, select, button { font: inherit; color: inherit; }
+  input, select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 16px; }
+  button { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { flex: 1; border: 0; border-radius: 0; background: transparent; }
+  .seg button.on[data-type="income"] { background: var(--income); color: #fff; }
+  .seg button.on[data-type="expense"] { background: var(--expense); color: #fff; }
+  .seg button.on[data-type="transfer"] { background: var(--transfer); color: #fff; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .toolbar input, .toolbar select { width: auto; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; font-size: 13px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 99px; background: var(--accent-soft); font-size: 12px; white-space: nowrap; }
+  .icon-btn { border: 0; background: none; padding: 2px 6px; color: var(--muted); }
+  .icon-btn:hover { color: var(--expense); }
+  .bar-row { display: grid; grid-template-columns: 110px minmax(0,1fr) 100px; gap: 8px; align-items: center; margin-bottom: 8px; font-size: 14px; }
+  .bar { height: 12px; background: var(--line); border-radius: 6px; overflow: hidden; }
+  .bar > div { height: 100%; border-radius: 6px; }
+  .budget-over > div { background: var(--expense) !important; }
+  .empty { color: var(--muted); text-align: center; padding: 20px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  canvas { width: 100%; height: 220px; display: block; }
+  .dlg-back { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: grid; place-items: center; z-index: 10; padding: 16px; }
+  .dlg-back[hidden] { display: none; }
+  .dlg { max-width: 380px; width: 100%; }
+  .dlg p { margin: 0 0 16px; }
+  #syncStatus.ok { color: var(--income); } #syncStatus.err { color: var(--expense); }
+  /* header */
+  .card { scroll-margin-top: 130px; }
+  header { position: sticky; top: 0; z-index: 5; }
+  .hrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .monthnav { display: flex; align-items: center; gap: 6px; }
+  .more { position: relative; }
+  .more summary { list-style: none; cursor: pointer; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; user-select: none; }
+  .more summary::-webkit-details-marker { display: none; }
+  .more .menu { position: absolute; right: 0; top: calc(100% + 6px); display: grid; gap: 6px; padding: 8px; min-width: 170px; z-index: 6; box-shadow: 0 8px 24px rgba(0,0,0,.18); }
+  .more .menu button { text-align: left; }
+  .addacc summary { cursor: pointer; color: var(--accent); font-weight: 600; padding: 6px 0; }
+  .addacc[open] summary { margin-bottom: 8px; }
+  /* floating add button + toast (phones) */
+  #fab { display: none; position: fixed; right: 18px; bottom: calc(18px + env(safe-area-inset-bottom)); width: 58px; height: 58px; border-radius: 50%;
+    background: var(--accent); color: #fff; border: 0; font-size: 30px; line-height: 1; box-shadow: 0 6px 18px rgba(0,0,0,.25); z-index: 8; }
+  #toast { position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--text); color: var(--bg);
+    padding: 10px 18px; border-radius: 99px; font-size: 15px; z-index: 9; box-shadow: 0 4px 14px rgba(0,0,0,.2); }
+  #toast[hidden] { display: none; }
+
+  @media (max-width: 800px) {
+    #fab { display: block; }
+    main { padding: 12px 12px 96px; gap: 12px; }
+    header { padding: 10px 12px; gap: 8px; }
+    header h1 { font-size: 17px; flex: 1; }
+    .monthnav { width: 100%; }
+    .monthbox { flex: 1; }
+    .card { padding: 14px; border-radius: 14px; }
+    .stats { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px; }
+    .stat .value { font-size: 20px; }
+    button, input, select { min-height: 44px; }
+    .icon-btn { min-height: 40px; padding: 6px 10px; }
+    .seg button { min-height: 46px; font-size: 15px; }
+    #amount { font-size: 22px; font-weight: 700; }
+    .accs { grid-auto-flow: column; grid-auto-columns: 78%; grid-template-columns: none; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 4px; }
+    .acc { scroll-snap-align: start; }
+    canvas { height: 180px; }
+    /* transaction table becomes a list of cards */
+    #txTable thead { display: none; }
+    #txTable tr { display: grid; grid-template-columns: auto minmax(0,1fr) auto; column-gap: 8px; row-gap: 2px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+    #txTable td { border: 0; padding: 0; }
+    #txTable .c-cat { grid-column: 1 / 3; grid-row: 1; }
+    #txTable .c-amt { grid-column: 3; grid-row: 1; font-size: 17px; font-weight: 700; }
+    #txTable .c-note { grid-column: 1 / 4; grid-row: 2; }
+    #txTable .c-note:empty { display: none; }
+    #txTable .c-date { grid-column: 1; grid-row: 3; color: var(--muted); font-size: 13px; }
+    #txTable .c-acc { grid-column: 2; grid-row: 3; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #txTable .c-act { grid-column: 3; grid-row: 3; }
+    #txTable .empty { grid-column: 1 / 4; }
+    .listhead { flex-direction: column; align-items: stretch !important; }
+    .listhead .toolbar > * { flex: 1 1 120px; }
+  }
+  @media (max-width: 380px) { form .row { grid-template-columns: minmax(0,1fr); } }
+  .cash-dlg { max-width: 420px; max-height: 92vh; overflow-y: auto; }
+  .cash-group { font-size: 13px; color: var(--muted); margin: 10px 0 4px; font-weight: 600; }
+  .den { display: grid; grid-template-columns: 64px auto minmax(0,1fr); align-items: center; gap: 8px; padding: 4px 0; }
+  .den-face { font-weight: 700; text-align: center; border-radius: 6px; padding: 4px 0; font-variant-numeric: tabular-nums; }
+  .den-note { color: #fff; } .den-coin { border-radius: 99px; background: #d9d4c4; color: #3d3820; }
+  .den-ctrl { display: flex; align-items: center; gap: 4px; }
+  .den-ctrl button { width: 40px; min-height: 40px; padding: 0; font-size: 20px; }
+  .den-ctrl input { width: 64px; text-align: center; padding: 6px 4px; }
+  .den-sub { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .cash-foot { position: sticky; bottom: -16px; background: var(--card); padding-bottom: 16px; margin-bottom: -16px; }
+  .cash-sum { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; display: grid; gap: 4px; font-variant-numeric: tabular-nums; }
+  .cash-btn { margin-top: 8px; width: 100%; }
+  .acc-count { font-size: 12.5px; margin-top: 4px; }
+  /* custom date display: native picker sits invisibly on top of the icon so the calendar still opens */
+  .pickbox { position: relative; }
+  .pickbox input[type=text] { padding-right: 40px; }
+  .pickbox .cal { position: absolute; right: 11px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+  .pickbox input[type=date], .pickbox input[type=month] { position: absolute; top: 0; right: 0; bottom: 0; width: 40px; opacity: 0; padding: 0; border: 0; cursor: pointer; }
+  .pickbox input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+  .monthbox { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); padding: 8px 12px; min-width: 150px; text-align: center; font-weight: 600; }
+  .monthbox input[type=month] { width: 100%; }
+  #prevMonth, #nextMonth { padding: 8px 12px; font-size: 18px; line-height: 1; }
+  .accs { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .acc { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--bg); }
+  .acc-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .acc-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acc-bal { font-size: 22px; font-weight: 700; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .kind-cash { background: #e5f5ec; color: #11744a; } .kind-bank { background: var(--accent-soft); color: var(--accent); }
+  @media (prefers-color-scheme: dark) { .kind-cash { background: #1c3a2c; color: #6fdca9; } }
+  :root[data-theme=dark] .kind-cash { background: #1c3a2c; color: #6fdca9; }
+  :root[data-theme=light] .kind-cash { background: #e5f5ec; color: #11744a; }
+</style>
+</head>
+<body>
+<header>
+  <div class="hrow">
+    <h1>โปรแกรมจัดการการเงิน</h1>
+    <span id="syncStatus" class="muted">● บันทึกในเครื่อง</span>
+    <details class="more">
+      <summary>เมนู ▾</summary>
+      <div class="menu card">
+        <button id="exportCsv">ส่งออก CSV</button>
+        <button id="exportJson">สำรองข้อมูล</button>
+        <button id="importBtn">กู้คืนข้อมูล</button>
+      </div>
+    </details>
+    <input type="file" id="importFile" accept=".json" hidden>
+  </div>
+  <div class="monthnav">
+    <button type="button" id="prevMonth" title="เดือนก่อน" aria-label="เดือนก่อน">‹</button>
+    <div class="pickbox monthbox">
+      <span id="monthText"></span>
+      <input type="month" id="month" aria-label="เลือกเดือน">
+    </div>
+    <button type="button" id="nextMonth" title="เดือนถัดไป" aria-label="เดือนถัดไป">›</button>
+  </div>
+</header>
+<button type="button" id="fab" aria-label="เพิ่มรายการ">+</button>
+<div id="toast" role="status" hidden></div>
+<div id="cashDlg" class="dlg-back" hidden>
+  <div class="dlg card cash-dlg" role="dialog" aria-labelledby="cashTitle">
+    <div class="acc-top" style="margin-bottom:8px">
+      <h2 id="cashTitle" style="margin:0">นับเงินสด</h2>
+      <button type="button" class="icon-btn" id="cashClose" aria-label="ปิด">✕</button>
+    </div>
+    <div class="cash-group">ธนบัตร</div>
+    <div id="cashNotes"></div>
+    <div class="cash-group">เหรียญ</div>
+    <div id="cashCoins"></div>
+    <div class="cash-foot">
+    <div class="cash-sum">
+      <div class="acc-top"><span>นับได้รวม</span><b id="cashTotal">0.00</b></div>
+      <div class="acc-top muted"><span>ยอดในโปรแกรม</span><span id="cashBook">0.00</span></div>
+      <div class="acc-top"><span>ส่วนต่าง</span><b id="cashDiff">0.00</b></div>
+    </div>
+    <div class="toolbar" style="justify-content:flex-end;margin-top:12px">
+      <button type="button" id="cashClear">ล้าง</button>
+      <button type="button" id="cashSave">บันทึกจำนวน</button>
+      <button type="button" class="primary" id="cashAdjust">ปรับยอดให้ตรง</button>
+    </div>
+    </div>
+    <div class="muted" style="margin-top:8px">"ปรับยอดให้ตรง" จะเพิ่มรายการ "ปรับยอด" เท่ากับส่วนต่าง เพื่อให้ยอดในโปรแกรมเท่ากับเงินที่นับได้จริง</div>
+  </div>
+</div>
+<div id="dlg" class="dlg-back" hidden>
+  <div class="dlg card">
+    <p id="dlgMsg"></p>
+    <div class="toolbar" style="justify-content:flex-end">
+      <button id="dlgNo">ยกเลิก</button>
+      <button id="dlgYes" class="primary">ตกลง</button>
+    </div>
+  </div>
+</div>
+
+<main>
+  <section class="stats">
+    <div class="card stat"><div class="label">เงินทั้งหมด (ทุกบัญชี)</div><div class="value" id="sTotal">0</div></div>
+    <div class="card stat"><div class="label">รายรับ (เดือนที่เลือก)</div><div class="value income" id="sIncome">0</div></div>
+    <div class="card stat"><div class="label">รายจ่าย (เดือนที่เลือก)</div><div class="value expense" id="sExpense">0</div></div>
+    <div class="card stat"><div class="label">คงเหลือ (เดือนที่เลือก)</div><div class="value" id="sNet">0</div></div>
+  </section>
+
+  <section class="card" id="accountsSection">
+    <h2>เงินสดและบัญชีธนาคาร</h2>
+    <div class="accs" id="accList"></div>
+    <details class="addacc" id="accBox"><summary id="accSummary">+ เพิ่มบัญชี / แก้ไขบัญชี</summary>
+    <form id="accForm" class="toolbar">
+      <input type="text" id="accName" placeholder="ชื่อบัญชี เช่น กสิกร ออมทรัพย์" maxlength="40" required style="flex:2 1 180px">
+      <select id="accKind" style="flex:1 1 110px">
+        <option value="bank">บัญชีธนาคาร</option>
+        <option value="cash">เงินสด</option>
+      </select>
+      <input type="number" id="accOpening" step="0.01" placeholder="ยอดเริ่มต้น (บาท)" style="flex:1 1 140px">
+      <button type="submit" class="primary" id="accSubmit">เพิ่มบัญชี</button>
+      <button type="button" id="accCancel" hidden>ยกเลิก</button>
+    </form>
+    </details>
+    <div class="muted" style="margin-top:6px">ยอดเริ่มต้น = เงินที่มีอยู่ในบัญชีก่อนเริ่มบันทึก ยอดคงเหลือคำนวณจากยอดเริ่มต้น + รายรับ − รายจ่าย ± เงินโอน</div>
+  </section>
+
+  <section class="grid2">
+    <div class="card">
+      <h2 id="formTitle">เพิ่มรายการ</h2>
+      <p class="muted" style="margin:-6px 0 12px">กรอกจำนวนเงิน เลือกวันที่และบัญชี แล้วกดบันทึก</p>
+      <form id="txForm">
+        <div class="seg" style="margin-bottom:10px">
+          <button type="button" data-type="expense" class="on">รายจ่าย</button>
+          <button type="button" data-type="income">รายรับ</button>
+          <button type="button" data-type="transfer">โอน/ถอน</button>
+        </div>
+        <div class="row">
+          <div><label for="amount">จำนวนเงิน (บาท)</label><input type="number" id="amount" inputmode="decimal" step="0.01" min="0.01" required></div>
+          <div><label for="dateText">วันที่ (วว/ดด/ปปปป)</label>
+            <div class="pickbox">
+              <input type="text" id="dateText" placeholder="วว/ดด/ปปปป" inputmode="numeric" autocomplete="off" required>
+              <svg class="cal" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 10h18M8 3v4M16 3v4" stroke="currentColor" stroke-width="2"/></svg>
+              <input type="date" id="date" tabindex="-1" aria-label="เปิดปฏิทิน">
+            </div>
+          </div>
+        </div>
+        <div class="row">
+          <div><label for="account" id="accountLabel">บัญชี</label><select id="account"></select></div>
+          <div id="catWrap"><label for="category">หมวดหมู่</label><select id="category"></select></div>
+          <div id="toWrap" hidden><label for="toAccount">ไปยังบัญชี</label><select id="toAccount"></select></div>
+        </div>
+        <div style="margin-bottom:10px"><label for="note">บันทึก</label><input type="text" id="note" placeholder="เช่น ข้าวกลางวัน"></div>
+        <div class="toolbar">
+          <button type="submit" class="primary" id="submitBtn">บันทึก</button>
+          <button type="button" id="cancelEdit" hidden>ยกเลิกแก้ไข</button>
+          <span class="muted" id="formMsg"></span>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>รายจ่ายตามหมวดหมู่ <span class="muted">(เทียบงบประมาณ)</span></h2>
+      <div id="catBars"></div>
+      <div class="toolbar" style="margin-top:10px">
+        <select id="budgetCat" style="flex:1"></select>
+        <input type="number" id="budgetAmt" placeholder="งบต่อเดือน" min="0" style="width:130px">
+        <button id="saveBudget">ตั้งงบ</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="chartSection">
+    <h2>รายรับ-รายจ่าย 6 เดือนล่าสุด</h2>
+    <canvas id="chart"></canvas>
+    <div class="muted" style="margin-top:6px"><span class="income">■</span> รายรับ &nbsp; <span class="expense">■</span> รายจ่าย &nbsp;(ไม่รวมการโอนระหว่างบัญชี)</div>
+  </section>
+
+  <section class="card" id="historySection">
+    <div class="toolbar listhead" style="justify-content:space-between;margin-bottom:10px">
+      <h2 style="margin:0">รายการเดือนนี้</h2>
+      <div class="toolbar">
+        <input type="search" id="search" placeholder="ค้นหา...">
+        <select id="filterAcc"></select>
+        <select id="filterType">
+          <option value="">ทุกประเภท</option>
+          <option value="income">รายรับ</option>
+          <option value="expense">รายจ่าย</option>
+          <option value="transfer">โอน</option>
+        </select>
+      </div>
+    </div>
+    <div class="scroll">
+    <table id="txTable">
+      <thead><tr><th>วันที่</th><th>บัญชี</th><th>หมวดหมู่</th><th>บันทึก</th><th class="num">จำนวนเงิน</th><th></th></tr></thead>
+      <tbody id="txBody"></tbody>
+    </table>
+    </div>
+  </section>
+</main>
+
+<script>
+const CATS = {
+  expense: ["อาหาร", "เดินทาง", "ที่พัก/ค่าเช่า", "สาธารณูปโภค", "ช้อปปิ้ง", "สุขภาพ", "บันเทิง", "การศึกษา", "หนี้/ผ่อน", "อื่นๆ"],
+  income: ["เงินเดือน", "โบนัส", "ธุรกิจ/ขายของ", "ลงทุน", "ดอกเบี้ย", "ของขวัญ", "อื่นๆ"],
+};
+const COLORS = ["#3358d4","#e07b39","#1a9b62","#b5489b","#d4a017","#2a9db5","#8c5cd6","#c2410c","#4d7c0f","#64748b"];
+const KEY = "finance-app-v1";
+const DEFAULT_ACCOUNTS = [
+  { id: "cash", name: "เงินสด", kind: "cash", opening: 0 },
+  { id: "bank", name: "บัญชีธนาคาร", kind: "bank", opening: 0 },
+];
+
+const $ = id => document.getElementById(id);
+const fmt = n => n.toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const today = () => new Date().toLocaleDateString("sv-SE");
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const thMonth = ym => { const [y, m] = ym.split("-"); return new Date(y, m - 1, 1).toLocaleDateString("th-TH-u-ca-gregory", { month: "short", year: "2-digit" }); };
+// "2026-11-30" -> "30/11/2026" (วัน/เดือน/ปี ค.ศ.)
+const dmy = iso => { const [y, m, d] = String(iso).split("-"); return y && m && d ? `${d}/${m}/${y}` : String(iso); };
+// "5/11/2026", "05-11-2026", "05112026" -> "2026-11-05"; "" if not a real date
+function parseDmy(s) {
+  s = String(s).trim();
+  const m = s.match(/^(\d{1,2})[\/\-. ](\d{1,2})[\/\-. ](\d{4})$/) || s.match(/^(\d{2})(\d{2})(\d{4})$/);
+  if (!m) return "";
+  const d = +m[1], mo = +m[2], y = +m[3];
+  const dt = new Date(y, mo - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return "";
+  return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+function setDate(iso) { $("date").value = iso; $("dateText").value = dmy(iso); }
+const newId = p => (p || "") + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const safeId = s => String(s || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60);
+
+// ---- data cleaning (all data from storage/files is untrusted) ----
+function cleanAccounts(list) {
+  const out = [];
+  if (Array.isArray(list)) for (const a of list) {
+    const id = safeId(a && a.id);
+    if (!id || out.some(x => x.id === id)) continue;
+    const acc = { id, name: String(a.name || "บัญชี").slice(0, 40), kind: a.kind === "cash" ? "cash" : "bank", opening: Number(a.opening) || 0 };
+    if (a.denoms && typeof a.denoms === "object") {
+      const d = {};
+      for (const v of [1000, 500, 100, 50, 20, 10, 5, 2, 1, 0.5, 0.25]) { const n = Math.floor(Number(a.denoms[String(v)]) || 0); if (n > 0 && n < 1e6) d[String(v)] = n; }
+      acc.denoms = d; acc.countedAt = String(a.countedAt || "").slice(0, 10);
+    }
+    out.push(acc);
+  }
+  return out.length ? out : DEFAULT_ACCOUNTS.map(a => ({ ...a }));
+}
+function cleanAi(a) {
+  a = a && typeof a === "object" ? a : {};
+  return { goals: String(a.goals || "").slice(0, 500), lastAdvice: String(a.lastAdvice || "").slice(0, 6000), lastAt: String(a.lastAt || "").slice(0, 10) };
+}
+function cleanBudgets(b) {
+  const out = {};
+  if (b && typeof b === "object") for (const k in b) if (CATS.expense.includes(k) && Number(b[k]) > 0) out[k] = Number(b[k]);
+  return out;
+}
+function cleanTxObj(x, id) {
+  const type = ["income", "expense", "transfer"].includes(x.type) ? x.type : "expense";
+  const t = { id, type, amount: Math.abs(Number(x.amount)) || 0, date: String(x.date || ""),
+    account: safeId(x.account) || "cash", category: String(x.category || "อื่นๆ"), note: String(x.note || "") };
+  if (type === "transfer") { t.to = safeId(x.to) || "bank"; t.category = "โอน"; }
+  return t;
+}
+
+function load() {
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(KEY)); } catch {}
+  d = d || {};
+  return { tx: (Array.isArray(d.tx) ? d.tx : []).map(t => cleanTxObj(t, safeId(t.id) || newId())),
+    budgets: cleanBudgets(d.budgets), accounts: cleanAccounts(d.accounts), ai: cleanAi(d.ai) };
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); }
+  catch { console.warn("บันทึกลงเครื่องไม่ได้ในโหมดนี้"); }
+}
+
+let state = load();
+let txType = "expense";
+let editingId = null;
+let accEditingId = null;
+
+// ---- cloud storage (when hosted online) ----
+let cloud = null; // { txCol, profile }
+let downloads = null;
+
+function setStatus(text, cls) { const s = $("syncStatus"); s.textContent = "● " + text; s.className = "muted " + (cls || ""); }
+
+async function connectCloud() {
+  if (!window.claude || !claude.use) return;
+  try { downloads = await claude.use("downloads"); } catch {}
+  let db, user, uid;
+  try { db = await claude.use("db"); user = await claude.use("user"); uid = user && await user.id(); } catch {}
+  if (!db || !uid) { setStatus("เข้าสู่ระบบเพื่อซิงก์ข้อมูล", "err"); return; }
+  const profile = db.doc("data/users/" + uid + "/profile");
+  cloud = { txCol: profile.collection("tx"), profile };
+  state = { tx: [], budgets: {}, accounts: cleanAccounts(null), ai: cleanAi(null) }; render();
+  setStatus("กำลังโหลด...");
+  let timer = setTimeout(() => setStatus("เชื่อมต่อไม่ได้ ข้อมูลอาจไม่ล่าสุด", "err"), 10000);
+  const onErr = () => { clearTimeout(timer); setStatus("ซิงก์ไม่สำเร็จ", "err"); };
+  cloud.txCol.onSnapshot(snap => {
+    state.tx = snap.docs.filter(d => d.exists).map(d => cleanTxObj(d.data() || {}, d.id));
+    if (!snap.metadata.fromCache) { clearTimeout(timer); setStatus("ซิงก์ออนไลน์แล้ว", "ok"); }
+    render();
+  }, onErr);
+  profile.onSnapshot(snap => {
+    const d = (snap.exists && snap.data()) || {};
+    state.budgets = cleanBudgets(d.budgets);
+    state.accounts = cleanAccounts(d.accounts);
+    state.ai = cleanAi(d.ai);
+    render();
+  }, onErr);
+}
+
+async function putTx(item) {
+  if (!cloud) { const i = state.tx.findIndex(t => t.id === item.id); if (i >= 0) state.tx[i] = item; else state.tx.push(item); save(); render(); return; }
+  const { id, ...body } = item;
+  try { await cloud.txCol.doc(id).set(body); } catch (e) { showWriteError(e); }
+}
+async function removeTx(id) {
+  if (!cloud) { state.tx = state.tx.filter(t => t.id !== id); save(); render(); return; }
+  try { await cloud.txCol.doc(id).delete(); } catch (e) { showWriteError(e); }
+}
+async function saveProfile(budgets, accounts, ai) {
+  ai = ai || state.ai;
+  if (!cloud) { state.budgets = budgets; state.accounts = accounts; state.ai = ai; save(); render(); return; }
+  try { await cloud.profile.set({ budgets, accounts, ai }); } catch (e) { showWriteError(e); }
+}
+function showWriteError(e) {
+  setStatus(e && e.code === "quota_exceeded" ? "พื้นที่เต็ม บันทึกไม่ได้" : "บันทึกไม่สำเร็จ", "err");
+}
+
+function ask(msg, okOnly) {
+  return new Promise(res => {
+    $("dlgMsg").textContent = msg; $("dlg").hidden = false; $("dlgNo").hidden = !!okOnly; $("dlgYes").focus();
+    const done = v => { $("dlg").hidden = true; $("dlgYes").onclick = $("dlgNo").onclick = null; res(v); };
+    $("dlgYes").onclick = () => done(true); $("dlgNo").onclick = () => done(false);
+  });
+}
+
+// ---- accounts ----
+const accName = id => (state.accounts.find(a => a.id === id) || { name: "(บัญชีที่ลบแล้ว)" }).name;
+function balance(id) {
+  const a = state.accounts.find(x => x.id === id);
+  let b = a ? a.opening : 0;
+  for (const t of state.tx) {
+    if (t.type === "income" && t.account === id) b += t.amount;
+    else if (t.type === "expense" && t.account === id) b -= t.amount;
+    else if (t.type === "transfer") { if (t.account === id) b -= t.amount; if (t.to === id) b += t.amount; }
+  }
+  return b;
+}
+
+$("accForm").onsubmit = e => {
+  e.preventDefault();
+  const name = $("accName").value.trim();
+  if (!name) return;
+  const prev = state.accounts.find(a => a.id === accEditingId) || {};
+  const acc = { ...prev, id: accEditingId || newId("a"), name: name.slice(0, 40), kind: $("accKind").value === "cash" ? "cash" : "bank",
+    opening: Math.round((parseFloat($("accOpening").value) || 0) * 100) / 100 };
+  const list = accEditingId ? state.accounts.map(a => a.id === accEditingId ? acc : a) : [...state.accounts, acc];
+  resetAccForm();
+  saveProfile({ ...state.budgets }, list);
+};
+function resetAccForm() {
+  accEditingId = null;
+  $("accName").value = ""; $("accOpening").value = ""; $("accKind").value = "bank";
+  $("accSubmit").textContent = "เพิ่มบัญชี"; $("accCancel").hidden = true;
+}
+$("accCancel").onclick = resetAccForm;
+function editAcc(id) {
+  const a = state.accounts.find(x => x.id === id); if (!a) return;
+  accEditingId = id;
+  $("accName").value = a.name; $("accKind").value = a.kind; $("accOpening").value = a.opening || "";
+  $("accBox").open = true;
+  $("accSubmit").textContent = "บันทึกบัญชี"; $("accCancel").hidden = false; $("accName").focus();
+}
+async function deleteAcc(id) {
+  const used = state.tx.filter(t => t.account === id || t.to === id).length;
+  if (used) { await ask(`บัญชีนี้มี ${used} รายการอยู่ ลบรายการเหล่านั้นก่อนจึงจะลบบัญชีได้`, true); return; }
+  if (state.accounts.length <= 1) { await ask("ต้องมีอย่างน้อย 1 บัญชี", true); return; }
+  if (!(await ask(`ลบบัญชี "${accName(id)}"?`))) return;
+  saveProfile({ ...state.budgets }, state.accounts.filter(a => a.id !== id));
+}
+
+// ---- transaction form ----
+function fillSelects() {
+  const keepA = $("account").value, keepT = $("toAccount").value, keepF = $("filterAcc").value;
+  const opts = state.accounts.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join("");
+  $("account").innerHTML = opts; $("toAccount").innerHTML = opts;
+  $("filterAcc").innerHTML = `<option value="">ทุกบัญชี</option>` + opts;
+  if (state.accounts.some(a => a.id === keepA)) $("account").value = keepA;
+  if (state.accounts.some(a => a.id === keepT)) $("toAccount").value = keepT;
+  else if (state.accounts[1]) $("toAccount").value = state.accounts[1].id;
+  if (state.accounts.some(a => a.id === keepF)) $("filterAcc").value = keepF;
+}
+function fillCategories() {
+  if (txType !== "transfer") $("category").innerHTML = CATS[txType].map(c => `<option>${c}</option>`).join("");
+  $("budgetCat").innerHTML = CATS.expense.map(c => `<option>${c}</option>`).join("");
+}
+function setType(t) {
+  txType = t;
+  document.querySelectorAll(".seg button").forEach(b => b.classList.toggle("on", b.dataset.type === t));
+  const tr = t === "transfer";
+  $("catWrap").hidden = tr; $("toWrap").hidden = !tr;
+  $("accountLabel").textContent = tr ? "จากบัญชี" : "บัญชี";
+  $("note").placeholder = tr ? "เช่น ถอนเงินจาก ATM" : t === "income" ? "เช่น เงินเดือน พ.ย." : "เช่น ข้าวกลางวัน";
+  fillCategories();
+}
+document.querySelectorAll(".seg button").forEach(b => b.onclick = () => setType(b.dataset.type));
+
+$("txForm").onsubmit = e => {
+  e.preventDefault();
+  $("formMsg").textContent = "";
+  const item = {
+    id: editingId || newId(),
+    type: txType,
+    amount: Math.round(parseFloat($("amount").value) * 100) / 100,
+    date: parseDmy($("dateText").value),
+    account: $("account").value,
+    category: txType === "transfer" ? "โอน" : $("category").value,
+    note: $("note").value.trim(),
+  };
+  if (txType === "transfer") {
+    item.to = $("toAccount").value;
+    if (item.to === item.account) { $("formMsg").textContent = "เลือกบัญชีปลายทางที่ต่างกัน"; return; }
+  }
+  if (!item.date) { $("formMsg").textContent = "วันที่ไม่ถูกต้อง ใส่แบบ วว/ดด/ปปปป เช่น 05/11/2026"; $("dateText").focus(); return; }
+  if (!(item.amount > 0) || !item.account) return;
+  const wasEdit = !!editingId;
+  resetForm();
+  putTx(item);
+  toast(wasEdit ? "แก้ไขแล้ว ✓" : "บันทึกแล้ว ✓");
+};
+
+function resetForm() {
+  editingId = null;
+  $("amount").value = ""; $("note").value = ""; setDate(today());
+  $("formTitle").textContent = "เพิ่มรายการ";
+  $("submitBtn").textContent = "บันทึก";
+  $("cancelEdit").hidden = true;
+}
+$("cancelEdit").onclick = resetForm;
+
+function editTx(id) {
+  const t = state.tx.find(x => x.id === id);
+  if (!t) return;
+  editingId = id;
+  setType(t.type);
+  $("amount").value = t.amount; setDate(t.date); $("note").value = t.note;
+  $("account").value = t.account;
+  if (t.type === "transfer") $("toAccount").value = t.to; else $("category").value = t.category;
+  $("formTitle").textContent = "แก้ไขรายการ";
+  $("submitBtn").textContent = "บันทึกการแก้ไข";
+  $("cancelEdit").hidden = false;
+  goToForm();
+}
+
+async function deleteTx(id) {
+  if (!(await ask("ลบรายการนี้?"))) return;
+  if (editingId === id) resetForm();
+  removeTx(id);
+}
+
+$("saveBudget").onclick = () => {
+  const v = parseFloat($("budgetAmt").value);
+  const c = $("budgetCat").value;
+  const b = { ...state.budgets };
+  if (v > 0) b[c] = v; else delete b[c];
+  $("budgetAmt").value = "";
+  saveProfile(b, state.accounts);
+};
+
+function sum(list, type) { return list.filter(t => t.type === type).reduce((a, t) => a + t.amount, 0); }
+
+function render() {
+  fillSelects();
+  if (!/^\d{4}-\d{2}$/.test($("month").value)) $("month").value = today().slice(0, 7);
+  const ym = $("month").value;
+  { const [y, m] = ym.split("-"); $("monthText").textContent = new Date(y, m - 1, 1).toLocaleDateString("th-TH-u-ca-gregory", { month: "long", year: "numeric" }); }
+  const monthTx = state.tx.filter(t => t.date.startsWith(ym));
+  const inc = sum(monthTx, "income"), exp = sum(monthTx, "expense"), net = inc - exp;
+  const total = state.accounts.reduce((s, a) => s + balance(a.id), 0);
+  $("sIncome").textContent = fmt(inc);
+  $("sExpense").textContent = fmt(exp);
+  $("sNet").textContent = fmt(net); $("sNet").className = "value " + (net >= 0 ? "income" : "expense");
+  $("sTotal").textContent = fmt(total); $("sTotal").className = "value " + (total >= 0 ? "" : "expense");
+
+  // accounts
+  $("accList").innerHTML = state.accounts.map(a => {
+    const b = balance(a.id);
+    return `<div class="acc">
+      <div class="acc-top">
+        <span class="acc-name">${esc(a.name)}</span>
+        <span class="tag kind-${a.kind}">${a.kind === "cash" ? "เงินสด" : "ธนาคาร"}</span>
+      </div>
+      <div class="acc-bal ${b < 0 ? "expense" : ""}">${fmt(b)}</div>
+      <div class="acc-top" style="margin-top:4px">
+        <span class="muted">เริ่มต้น ${fmt(a.opening)}</span>
+        <span>
+          <button class="icon-btn" title="แก้ไขบัญชี" data-acc-edit="${esc(a.id)}">แก้ไข</button>
+          <button class="icon-btn" title="ลบบัญชี" data-acc-del="${esc(a.id)}">ลบ</button>
+        </span>
+      </div>
+      ${a.kind === "cash" ? cashSummary(a, b) : ""}
+    </div>`;
+  }).join("");
+
+  // table
+  const q = $("search").value.toLowerCase(), ft = $("filterType").value, fa = $("filterAcc").value;
+  const rows = monthTx
+    .filter(t => !ft || t.type === ft)
+    .filter(t => !fa || t.account === fa || t.to === fa)
+    .filter(t => !q || (t.note + t.category + accName(t.account) + (t.to ? accName(t.to) : "")).toLowerCase().includes(q))
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+  $("txBody").innerHTML = rows.length ? rows.map(t => {
+    const sign = t.type === "income" ? "+" : t.type === "expense" ? "−" : "";
+    const accCell = t.type === "transfer" ? `${esc(accName(t.account))} → ${esc(accName(t.to))}` : esc(accName(t.account));
+    return `<tr>
+      <td class="c-date" style="white-space:nowrap">${esc(dmy(t.date))}</td>
+      <td class="c-acc">${accCell}</td>
+      <td class="c-cat"><span class="tag">${esc(t.category)}</span></td>
+      <td class="c-note">${esc(t.note)}</td>
+      <td class="c-amt num ${t.type}">${sign}${fmt(t.amount)}</td>
+      <td class="c-act num">
+        <button class="icon-btn" title="แก้ไข" data-tx-edit="${esc(t.id)}">แก้ไข</button>
+        <button class="icon-btn" title="ลบ" data-tx-del="${esc(t.id)}">ลบ</button>
+      </td>
+    </tr>`;
+  }).join("") : `<tr><td colspan="6" class="empty">ยังไม่มีรายการในเดือนนี้</td></tr>`;
+
+  // category bars
+  const byCat = {};
+  monthTx.filter(t => t.type === "expense").forEach(t => byCat[t.category] = (byCat[t.category] || 0) + t.amount);
+  const cats = [...new Set([...Object.keys(byCat), ...Object.keys(state.budgets)])]
+    .sort((a, b) => (byCat[b] || 0) - (byCat[a] || 0));
+  const maxV = Math.max(1, ...cats.map(c => Math.max(byCat[c] || 0, state.budgets[c] || 0)));
+  $("catBars").innerHTML = cats.length ? cats.map(c => {
+    const spent = byCat[c] || 0, budget = state.budgets[c];
+    const idx = CATS.expense.indexOf(c);
+    const color = COLORS[idx >= 0 ? idx % COLORS.length : 9];
+    const pct = budget ? Math.min(100, spent / budget * 100) : spent / maxV * 100;
+    const over = budget && spent > budget;
+    return `<div class="bar-row">
+      <div>${esc(c)}</div>
+      <div class="bar ${over ? "budget-over" : ""}"><div style="width:${pct}%;background:${color}"></div></div>
+      <div class="num" style="text-align:right">${fmt(spent)}${budget ? `<div class="muted ${over ? "expense" : ""}">/ ${fmt(budget)}</div>` : ""}</div>
+    </div>`;
+  }).join("") : `<div class="empty">ยังไม่มีรายจ่ายในเดือนนี้</div>`;
+
+  drawChart(ym);
+}
+
+// delegated clicks for row/account buttons
+document.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.txEdit) editTx(b.dataset.txEdit);
+  else if (b.dataset.txDel) deleteTx(b.dataset.txDel);
+  else if (b.dataset.accEdit) editAcc(b.dataset.accEdit);
+  else if (b.dataset.accDel) deleteAcc(b.dataset.accDel);
+  else if (b.dataset.cash) openCash(b.dataset.cash);
+});
+
+function drawChart(ym) {
+  const cv = $("chart"), dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return;
+  cv.width = w * dpr; cv.height = h * dpr;
+  const ctx = cv.getContext("2d"); ctx.scale(dpr, dpr); ctx.clearRect(0, 0, w, h);
+  const css = getComputedStyle(document.documentElement);
+  const cInc = css.getPropertyValue("--income").trim(), cExp = css.getPropertyValue("--expense").trim();
+  const cMuted = css.getPropertyValue("--muted").trim(), cLine = css.getPropertyValue("--line").trim();
+
+  const [y, m] = ym.split("-").map(Number);
+  const months = [];
+  for (let i = 5; i >= 0; i--) { const d = new Date(y, m - 1 - i, 1); months.push(d.toLocaleDateString("sv-SE").slice(0, 7)); }
+  const data = months.map(mm => { const l = state.tx.filter(t => t.date.startsWith(mm)); return [sum(l, "income"), sum(l, "expense")]; });
+  const maxV = Math.max(1, ...data.flat());
+  const pad = { l: 10, r: 10, t: 16, b: 26 }, ch = h - pad.t - pad.b, gw = (w - pad.l - pad.r) / months.length;
+  const bw = Math.min(28, gw * 0.3);
+
+  ctx.strokeStyle = cLine; ctx.beginPath(); ctx.moveTo(pad.l, h - pad.b + 0.5); ctx.lineTo(w - pad.r, h - pad.b + 0.5); ctx.stroke();
+  ctx.font = "12px sans-serif"; ctx.textAlign = "center";
+  months.forEach((mm, i) => {
+    const cx = pad.l + gw * i + gw / 2;
+    [[data[i][0], cInc, -bw - 2], [data[i][1], cExp, 2]].forEach(([v, col, off]) => {
+      const bh = v / maxV * ch;
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.roundRect ? ctx.roundRect(cx + off, h - pad.b - bh, bw, bh, [4, 4, 0, 0]) : ctx.rect(cx + off, h - pad.b - bh, bw, bh); ctx.fill();
+    });
+    ctx.fillStyle = mm === ym ? css.getPropertyValue("--text").trim() : cMuted;
+    ctx.fillText(thMonth(mm), cx, h - 8);
+  });
+}
+
+// ---- cash counter (banknotes & coins) ----
+const NOTES = [{ v: 1000, c: "#8a6a3c" }, { v: 500, c: "#7b4fa0" }, { v: 100, c: "#c8423a" }, { v: 50, c: "#2f6fb5" }, { v: 20, c: "#3a8a4a" }];
+const COINS = [10, 5, 2, 1, 0.5, 0.25];
+const DENOMS = [...NOTES.map(n => n.v), ...COINS];
+const denKey = v => String(v);
+let cashAccId = null, cashCounts = {};
+
+function countTotal(d) { return DENOMS.reduce((s, v) => s + v * (Number(d && d[denKey(v)]) || 0), 0); }
+
+function denRow(v, face) {
+  const k = denKey(v);
+  return `<div class="den">
+    ${face}
+    <div class="den-ctrl">
+      <button type="button" data-den-step="${k}" data-d="-1" aria-label="ลด">−</button>
+      <input type="number" inputmode="numeric" min="0" step="1" data-den="${k}" value="${cashCounts[k] || ""}" placeholder="0" aria-label="จำนวน ${v} บาท">
+      <button type="button" data-den-step="${k}" data-d="1" aria-label="เพิ่ม">+</button>
+    </div>
+    <div class="den-sub" id="sub-${k.replace(".", "_")}"></div>
+  </div>`;
+}
+
+function openCash(id) {
+  const a = state.accounts.find(x => x.id === id); if (!a) return;
+  cashAccId = id;
+  cashCounts = { ...(a.denoms || {}) };
+  $("cashTitle").textContent = "นับเงินสด: " + a.name;
+  $("cashNotes").innerHTML = NOTES.map(n => denRow(n.v, `<div class="den-face den-note" style="background:${n.c}">${n.v}</div>`)).join("");
+  $("cashCoins").innerHTML = COINS.map(v => denRow(v, `<div class="den-face den-coin">${v < 1 ? v * 100 + " สต." : v}</div>`)).join("");
+  $("cashDlg").hidden = false;
+  updateCash();
+}
+function closeCash() { $("cashDlg").hidden = true; cashAccId = null; }
+
+function updateCash() {
+  for (const v of DENOMS) {
+    const k = denKey(v), n = Number(cashCounts[k]) || 0;
+    $("sub-" + k.replace(".", "_")).textContent = n ? fmt(n * v) : "";
+  }
+  const total = countTotal(cashCounts), book = balance(cashAccId), diff = Math.round((total - book) * 100) / 100;
+  $("cashTotal").textContent = fmt(total);
+  $("cashBook").textContent = fmt(book);
+  $("cashDiff").textContent = (diff > 0 ? "+" : "") + fmt(diff);
+  $("cashDiff").className = diff > 0 ? "income" : diff < 0 ? "expense" : "";
+  $("cashAdjust").disabled = diff === 0;
+}
+
+$("cashDlg").addEventListener("input", e => {
+  const k = e.target.dataset.den; if (!k) return;
+  const n = Math.max(0, Math.floor(Number(e.target.value) || 0));
+  if (n) cashCounts[k] = n; else delete cashCounts[k];
+  updateCash();
+});
+$("cashDlg").addEventListener("click", e => {
+  const b = e.target.closest("[data-den-step]");
+  if (b) {
+    const k = b.dataset.denStep, n = Math.max(0, (Number(cashCounts[k]) || 0) + Number(b.dataset.d));
+    if (n) cashCounts[k] = n; else delete cashCounts[k];
+    $("cashDlg").querySelector(`input[data-den="${k}"]`).value = n || "";
+    updateCash();
+  } else if (e.target === $("cashDlg")) closeCash();
+});
+$("cashClose").onclick = closeCash;
+$("cashClear").onclick = () => { cashCounts = {}; $("cashDlg").querySelectorAll("input[data-den]").forEach(i => i.value = ""); updateCash(); };
+
+function saveCounts() {
+  const list = state.accounts.map(a => a.id === cashAccId ? { ...a, denoms: { ...cashCounts }, countedAt: today() } : a);
+  return saveProfile({ ...state.budgets }, list);
+}
+$("cashSave").onclick = async () => { const id = cashAccId; await saveCounts(); closeCash(); toast("บันทึกจำนวนเงินสดแล้ว ✓"); };
+$("cashAdjust").onclick = async () => {
+  const id = cashAccId, diff = Math.round((countTotal(cashCounts) - balance(id)) * 100) / 100;
+  if (!diff) return;
+  if (!(await ask(`เพิ่มรายการปรับยอด ${diff > 0 ? "+" : "−"}${fmt(Math.abs(diff))} บาท ให้ "${accName(id)}"?`))) return;
+  cashAccId = id;
+  await saveCounts();
+  putTx({ id: newId(), type: diff > 0 ? "income" : "expense", amount: Math.abs(diff), date: today(), account: id,
+    category: "ปรับยอด", note: "ปรับยอดตามการนับเงินสด" });
+  closeCash(); toast("ปรับยอดแล้ว ✓");
+};
+
+function cashSummary(a, b) {
+  let line = "";
+  if (a.countedAt) {
+    const t = countTotal(a.denoms), diff = Math.round((t - b) * 100) / 100;
+    line = `<div class="acc-count muted">นับล่าสุด ${esc(dmy(a.countedAt))}: ${fmt(t)}${diff ? ` <span class="${diff > 0 ? "income" : "expense"}">(ต่าง ${diff > 0 ? "+" : ""}${fmt(diff)})</span>` : " ✓ ตรง"}</div>`;
+  }
+  return line + `<button type="button" class="cash-btn" data-cash="${esc(a.id)}">นับธนบัตร / เหรียญ</button>`;
+}
+
+// ---- phone helpers ----
+let toastTimer;
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 1800);
+}
+function goToForm() {
+  $("txForm").closest(".card").scrollIntoView({ behavior: "smooth", block: "start" });
+  setTimeout(() => $("amount").focus({ preventScroll: true }), 350);
+}
+$("fab").onclick = () => { if (!editingId) resetForm(); goToForm(); };
+// close the menu after choosing, or when tapping elsewhere
+document.addEventListener("click", e => {
+  const m = document.querySelector(".more");
+  if (m.open && (!m.contains(e.target) || e.target.closest(".menu button"))) m.open = false;
+});
+
+// export / import
+async function download(name, content, type) {
+  if (downloads) {
+    try { await downloads.save({ filename: name, data: content }); } catch {}
+    return;
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([content], { type }));
+  a.download = name; a.click(); URL.revokeObjectURL(a.href);
+}
+const csvCell = s => `"${String(s).replace(/"/g, '""')}"`;
+$("exportCsv").onclick = () => {
+  const typeName = { income: "รายรับ", expense: "รายจ่าย", transfer: "โอน" };
+  const head = "วันที่,ประเภท,บัญชี,ไปยังบัญชี,หมวดหมู่,บันทึก,จำนวนเงิน\n";
+  const body = [...state.tx].sort((a, b) => a.date.localeCompare(b.date))
+    .map(t => [dmy(t.date), typeName[t.type], csvCell(accName(t.account)), csvCell(t.to ? accName(t.to) : ""), csvCell(t.category), csvCell(t.note), t.amount].join(",")).join("\n");
+  download(`finance-${today()}.csv`, "﻿" + head + body, "text/csv;charset=utf-8");
+};
+$("exportJson").onclick = () => download(`finance-backup-${today()}.json`, JSON.stringify(state, null, 2), "application/json");
+$("importBtn").onclick = () => $("importFile").click();
+$("importFile").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  e.target.value = "";
+  let data;
+  try { data = JSON.parse(await f.text()); if (!Array.isArray(data.tx)) throw 0; }
+  catch { ask("ไฟล์ไม่ถูกต้อง", true); return; }
+  if (!(await ask(`กู้คืน ${data.tx.length} รายการ? ข้อมูลปัจจุบันจะถูกแทนที่`))) return;
+  const items = data.tx.filter(t => t && Number(t.amount) > 0 && /^\d{4}-\d{2}-\d{2}$/.test(t.date))
+    .map(t => cleanTxObj(t, safeId(t.id) || newId()));
+  const accounts = cleanAccounts(data.accounts), budgets = cleanBudgets(data.budgets);
+  const ai = data.ai ? cleanAi(data.ai) : state.ai;
+  if (!cloud) { state = { tx: items, budgets, accounts, ai }; save(); render(); return; }
+  setStatus("กำลังกู้คืน...");
+  const keep = new Set(items.map(t => t.id));
+  for (const t of state.tx) if (!keep.has(t.id)) await removeTx(t.id);
+  for (const t of items) await putTx(t);
+  await saveProfile(budgets, accounts, ai);
+  setStatus("ซิงก์ออนไลน์แล้ว", "ok");
+};
+
+["search", "filterType", "filterAcc", "month"].forEach(id => $(id).addEventListener("input", render));
+
+// date field: show/type วว/ดด/ปปปป, keep the native picker in sync
+$("date").addEventListener("change", () => { if ($("date").value) $("dateText").value = dmy($("date").value); });
+$("dateText").addEventListener("input", () => { const iso = parseDmy($("dateText").value); if (iso) $("date").value = iso; });
+$("dateText").addEventListener("blur", () => { const iso = parseDmy($("dateText").value); if (iso) $("dateText").value = dmy(iso); });
+
+// month navigation
+function shiftMonth(n) {
+  const [y, m] = ($("month").value || today().slice(0, 7)).split("-").map(Number);
+  const d = new Date(y, m - 1 + n, 1);
+  $("month").value = d.toLocaleDateString("sv-SE").slice(0, 7);
+  render();
+}
+$("prevMonth").onclick = () => shiftMonth(-1);
+$("nextMonth").onclick = () => shiftMonth(1);
+$("month").addEventListener("change", render);
+window.addEventListener("resize", () => drawChart($("month").value));
+
+$("month").value = today().slice(0, 7);
+setType("expense");
+resetForm();
+render();
+connectCloud();
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
+}
+</script>
+</body>
+</html>
+
