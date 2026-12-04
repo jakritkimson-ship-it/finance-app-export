@@ -1,0 +1,15 @@
+{
+  "id": "./index.html",
+  "name": "โปรแกรมจัดการการเงิน",
+  "short_name": "การเงิน",
+  "description": "บันทึกรายรับ รายจ่าย และยอดเงินส่วนตัว",
+  "lang": "th",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f6f8",
+  "theme_color": "#3358d4",
+  "icons": [
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
