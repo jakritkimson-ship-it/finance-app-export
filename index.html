@@ -76,6 +76,16 @@
   .dlg { max-width: 380px; width: 100%; }
   .dlg p { margin: 0 0 16px; }
   #syncStatus.ok { color: var(--income); } #syncStatus.err { color: var(--expense); }
+  /* cloud + AI */
+  #cloudBtn { font-size: 13px; }
+  .ai-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+  .ai-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .ai-actions select { width:auto; min-width:150px; }
+  #aiResult { white-space:pre-wrap; line-height:1.7; min-height:54px; padding:12px; border-radius:8px; background:var(--bg); margin-top:12px; }
+  #aiResult:empty::before { content:"เลือก AI แล้วกดวิเคราะห์เดือนนี้"; color:var(--muted); }
+  #authMsg { min-height:20px; }
+  #authMsg.err { color:var(--expense); }
+  #authMsg.ok { color:var(--income); }
   /* header */
   .card { scroll-margin-top: 130px; }
   header { position: sticky; top: 0; z-index: 5; }
@@ -165,7 +175,8 @@
 <header>
   <div class="hrow">
     <h1>โปรแกรมจัดการการเงิน</h1>
-    <span id="syncStatus" class="muted">● บันทึกในเครื่อง</span>
+    <span id="syncStatus" class="muted">● บันทึกในอุปกรณ์นี้</span>
+    <button type="button" id="cloudBtn">ตั้งค่าคลาวด์</button>
     <details class="more">
       <summary>เมนู ▾</summary>
       <div class="menu card">
@@ -216,10 +227,27 @@
   <div class="dlg card">
     <p id="dlgMsg"></p>
     <div class="toolbar" style="justify-content:flex-end">
+      <button id="dlgExtra" hidden>ยกเลิก</button>
       <button id="dlgNo">ยกเลิก</button>
       <button id="dlgYes" class="primary">ตกลง</button>
     </div>
   </div>
+</div>
+<div id="authDlg" class="dlg-back" hidden>
+  <form id="authForm" class="dlg card" role="dialog" aria-labelledby="authTitle">
+    <div class="acc-top" style="margin-bottom:8px">
+      <h2 id="authTitle" style="margin:0">เข้าสู่ระบบคลาวด์</h2>
+      <button type="button" class="icon-btn" id="authClose" aria-label="ปิด">✕</button>
+    </div>
+    <p class="muted">ใส่อีเมลที่ได้รับอนุญาต ระบบจะส่งลิงก์เข้าสู่ระบบให้คุณ</p>
+    <label for="authEmail">อีเมล</label>
+    <input type="email" id="authEmail" autocomplete="email" required>
+    <div class="toolbar" style="justify-content:flex-end;margin-top:12px">
+      <button type="button" id="authCancel">ยกเลิก</button>
+      <button type="submit" class="primary" id="authSend">ส่งลิงก์เข้าสู่ระบบ</button>
+    </div>
+    <p id="authMsg" class="muted" role="status"></p>
+  </form>
 </div>
 
 <main>
@@ -293,6 +321,25 @@
     </div>
   </section>
 
+  <section class="card" id="aiSection">
+    <div class="ai-head">
+      <div>
+        <h2 style="margin:0">วิเคราะห์การเงินด้วย AI</h2>
+        <p class="muted" style="margin:6px 0 0">ดูแนวโน้มรายรับ รายจ่าย และงบของเดือนที่เลือก</p>
+      </div>
+    </div>
+    <div class="ai-actions">
+      <label for="aiProvider" style="margin:0">เลือก AI</label>
+      <select id="aiProvider" aria-label="เลือก AI วิเคราะห์">
+        <option value="gemini">Gemini</option>
+        <option value="openai">OpenAI</option>
+      </select>
+      <button type="button" id="analyzeBtn" class="primary">วิเคราะห์เดือนนี้</button>
+    </div>
+    <div id="aiResult" role="status" aria-live="polite"></div>
+    <p class="muted" style="margin:8px 0 0">ส่งเฉพาะยอดรวม หมวดหมู่ และแนวโน้ม 6 เดือนไปยัง AI ที่เลือก ไม่ส่งหมายเหตุรายการหรือชื่อบัญชี</p>
+  </section>
+
   <section class="card" id="chartSection">
     <h2>รายรับ-รายจ่าย 6 เดือนล่าสุด</h2>
     <canvas id="chart"></canvas>
@@ -322,6 +369,8 @@
   </section>
 </main>
 
+<script src="./cloud-config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 const CATS = {
   expense: ["อาหาร", "เดินทาง", "ที่พัก/ค่าเช่า", "สาธารณูปโภค", "ช้อปปิ้ง", "สุขภาพ", "บันเทิง", "การศึกษา", "หนี้/ผ่อน", "อื่นๆ"],
@@ -406,60 +455,291 @@ let editingId = null;
 let accEditingId = null;
 
 // ---- cloud storage (when hosted online) ----
-let cloud = null; // { txCol, profile }
-let downloads = null;
+const SUPABASE_CONFIG = window.FINANCE_SUPABASE || {};
+const SUPABASE_URL = String(SUPABASE_CONFIG.url || "").trim();
+const SUPABASE_ANON_KEY = String(SUPABASE_CONFIG.anonKey || "").trim();
+const PENDING_KEY = "finance-cloud-pending-v1";
+let cloudClient = null, cloud = null, cloudUser = null, downloads = null;
+let cloudLoadingUser = "", cloudLastLoad = 0;
 
-function setStatus(text, cls) { const s = $("syncStatus"); s.textContent = "● " + text; s.className = "muted " + (cls || ""); }
-
-async function connectCloud() {
-  if (!window.claude || !claude.use) return;
-  try { downloads = await claude.use("downloads"); } catch {}
-  let db, user, uid;
-  try { db = await claude.use("db"); user = await claude.use("user"); uid = user && await user.id(); } catch {}
-  if (!db || !uid) { setStatus("เข้าสู่ระบบเพื่อซิงก์ข้อมูล", "err"); return; }
-  const profile = db.doc("data/users/" + uid + "/profile");
-  cloud = { txCol: profile.collection("tx"), profile };
-  state = { tx: [], budgets: {}, accounts: cleanAccounts(null), ai: cleanAi(null) }; render();
-  setStatus("กำลังโหลด...");
-  let timer = setTimeout(() => setStatus("เชื่อมต่อไม่ได้ ข้อมูลอาจไม่ล่าสุด", "err"), 10000);
-  const onErr = () => { clearTimeout(timer); setStatus("ซิงก์ไม่สำเร็จ", "err"); };
-  cloud.txCol.onSnapshot(snap => {
-    state.tx = snap.docs.filter(d => d.exists).map(d => cleanTxObj(d.data() || {}, d.id));
-    if (!snap.metadata.fromCache) { clearTimeout(timer); setStatus("ซิงก์ออนไลน์แล้ว", "ok"); }
-    render();
-  }, onErr);
-  profile.onSnapshot(snap => {
-    const d = (snap.exists && snap.data()) || {};
-    state.budgets = cleanBudgets(d.budgets);
-    state.accounts = cleanAccounts(d.accounts);
-    state.ai = cleanAi(d.ai);
-    render();
-  }, onErr);
+function cloudConfigured() {
+  return /^https:\/\/[^/]+\.supabase\.co$/.test(SUPABASE_URL) &&
+    !!SUPABASE_ANON_KEY && !SUPABASE_ANON_KEY.includes("YOUR_");
 }
+function setStatus(text, cls) {
+  const s = $("syncStatus"); s.textContent = "● " + text; s.className = "muted " + (cls || "");
+}
+function setCloudUi() {
+  const b = $("cloudBtn");
+  b.disabled = !cloudConfigured();
+  b.textContent = cloud ? "ออกจากระบบคลาวด์" : cloudConfigured() ? "เข้าสู่ระบบคลาวด์" : "ตั้งค่าคลาวด์";
+  b.title = cloudConfigured() ? "" : "ยังไม่ได้ใส่ URL และ publishable key ของ Supabase";
+  $("analyzeBtn").disabled = !cloud;
+}
+function hasUserData(d) {
+  if (d.tx.length || Object.keys(d.budgets || {}).length || (d.ai && (d.ai.goals || d.ai.lastAdvice))) return true;
+  return d.accounts.some(a =>
+    (a.id !== "cash" && a.id !== "bank") ||
+    (a.id === "cash" && (a.name !== "เงินสด" || a.opening !== 0)) ||
+    (a.id === "bank" && (a.name !== "บัญชีธนาคาร" || a.opening !== 0)) || a.denoms || a.countedAt
+  );
+}
+function pendingOps() {
+  try { const x = JSON.parse(localStorage.getItem(PENDING_KEY)); return Array.isArray(x) ? x : []; }
+  catch { return []; }
+}
+function queueCloudOp(op) {
+  const q = pendingOps();
+  q.push({ ...op, owner: cloud && cloud.userId, queuedAt: Date.now() });
+  try { localStorage.setItem(PENDING_KEY, JSON.stringify(q.slice(-500))); } catch {}
+}
+function cloudTxRow(item, isDeleted) {
+  return {
+    user_id: cloud.userId, id: item.id, type: item.type, amount: item.amount,
+    transaction_date: item.date, account_id: item.account, to_account_id: item.to || null,
+    category: item.category, note: item.note, is_deleted: !!isDeleted, updated_at: new Date().toISOString()
+  };
+}
+async function writeCloudTx(item, isDeleted) {
+  const { error } = await cloudClient.from("finance_transactions")
+    .upsert(cloudTxRow(item, isDeleted), { onConflict: "user_id,id" });
+  if (error) throw error;
+}
+async function writeCloudProfile(profile) {
+  const row = {
+    user_id: cloud.userId,
+    budgets: cleanBudgets(profile.budgets),
+    accounts: cleanAccounts(profile.accounts),
+    ai: cleanAi(profile.ai),
+    updated_at: new Date().toISOString()
+  };
+  const { error } = await cloudClient.from("finance_profiles").upsert(row, { onConflict: "user_id" });
+  if (error) throw error;
+}
+async function readCloudState() {
+  const [txResult, profileResult] = await Promise.all([
+    cloudClient.from("finance_transactions").select("*").eq("user_id", cloud.userId),
+    cloudClient.from("finance_profiles").select("*").eq("user_id", cloud.userId).maybeSingle()
+  ]);
+  if (txResult.error) throw txResult.error;
+  if (profileResult.error) throw profileResult.error;
+  const rows = txResult.data || [];
+  const tx = rows.filter(r => !r.is_deleted).map(r => cleanTxObj({
+    id:r.id,type:r.type,amount:r.amount,date:r.transaction_date,account:r.account_id,
+    to:r.to_account_id,category:r.category,note:r.note
+  }, safeId(r.id) || newId()));
+  const p = profileResult.data || {};
+  return { tx, budgets:cleanBudgets(p.budgets), accounts:cleanAccounts(p.accounts), ai:cleanAi(p.ai),
+    hasRemoteData: rows.length > 0 || !!profileResult.data };
+}
+async function replaceRemoteWithLocal(data) {
+  const { error } = await cloudClient.from("finance_transactions")
+    .update({ is_deleted:true, updated_at:new Date().toISOString() }).eq("user_id", cloud.userId);
+  if (error) throw error;
+  for (const item of data.tx) await writeCloudTx(item, false);
+  await writeCloudProfile(data);
+}
+async function syncPending() {
+  if (!cloud || !navigator.onLine) return;
+  const keep = [];
+  for (const op of pendingOps()) {
+    if (op.owner !== cloud.userId) { keep.push(op); continue; }
+    try {
+      if (op.kind === "tx") await writeCloudTx(op.item, false);
+      else if (op.kind === "delete") await writeCloudTx(op.item, true);
+      else if (op.kind === "profile") await writeCloudProfile(op.profile);
+    } catch { keep.push(op); }
+  }
+  try { localStorage.setItem(PENDING_KEY, JSON.stringify(keep)); } catch {}
+  if (!keep.some(op => op.owner === cloud.userId)) setStatus("ซิงก์ออนไลน์แล้ว", "ok");
+}
+async function refreshCloudData() {
+  if (!cloud || !navigator.onLine || Date.now() - cloudLastLoad < 30000) return;
+  await syncPending();
+  if (pendingOps().some(op => op.owner === cloud.userId)) return;
+  try {
+    const r = await readCloudState();
+    state = { tx:r.tx, budgets:r.budgets, accounts:r.accounts, ai:r.ai };
+    save(); render(); cloudLastLoad = Date.now();
+    setStatus("ซิงก์ออนไลน์แล้ว", "ok");
+  } catch { setStatus("เชื่อมคลาวด์ไม่สำเร็จ", "err"); }
+}
+async function establishCloud(session) {
+  const user = session && session.user;
+  if (!user || !cloudClient || cloudLoadingUser === user.id || (cloud && cloud.userId === user.id)) return;
+  cloudLoadingUser = user.id; cloud = { userId:user.id, email:user.email || "" }; cloudUser = user;
+  setStatus("กำลังโหลดข้อมูลคลาวด์..."); setCloudUi();
+  try {
+    const local = { tx:state.tx.map(t=>({...t})), budgets:{...state.budgets},
+      accounts:state.accounts.map(a=>({...a})), ai:{...state.ai} };
+    const remote = await readCloudState();
+    const localHas = hasUserData(local);
+    if (localHas && remote.hasRemoteData) {
+      const choice = await askCloudChoice();
+      if (choice === "local") await replaceRemoteWithLocal(local);
+      else if (choice === "cloud") {
+        try { localStorage.setItem(KEY+"-precloud-backup",JSON.stringify(local)); } catch {}
+        state = { tx:remote.tx, budgets:remote.budgets, accounts:remote.accounts, ai:remote.ai };
+      } else {
+        cloud = null; cloudUser = null; await cloudClient.auth.signOut();
+        setStatus("บันทึกในอุปกรณ์นี้"); setCloudUi(); return;
+      }
+    } else if (localHas) await replaceRemoteWithLocal(local);
+    else if (remote.hasRemoteData) state = { tx:remote.tx, budgets:remote.budgets, accounts:remote.accounts, ai:remote.ai };
+    else await replaceRemoteWithLocal(state);
+    save(); render(); cloudLastLoad = Date.now();
+    setStatus("ซิงก์ออนไลน์แล้ว" + (cloud.email ? " · " + cloud.email : ""), "ok");
+    setCloudUi(); await syncPending();
+  } catch { setStatus("ซิงก์ไม่สำเร็จ ตรวจการตั้งค่า Supabase", "err"); }
+  finally { cloudLoadingUser = ""; }
+}
+async function connectCloud() {
+  if (!cloudConfigured() || !window.supabase || !window.supabase.createClient) {
+    setStatus("บันทึกในอุปกรณ์นี้ · ยังไม่ได้ตั้งค่าคลาวด์"); setCloudUi(); return;
+  }
+  try {
+    cloudClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth:{ persistSession:true, autoRefreshToken:true, detectSessionInUrl:true }
+    });
+    cloudClient.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT") {
+        cloud=null; cloudUser=null; setStatus("บันทึกในอุปกรณ์นี้"); setCloudUi();
+      } else if (session) setTimeout(() => establishCloud(session),0);
+    });
+    const { data, error } = await cloudClient.auth.getSession();
+    if (error) throw error;
+    if (data.session) await establishCloud(data.session);
+    else { setStatus("บันทึกในอุปกรณ์นี้ · ยังไม่ได้เข้าสู่ระบบ"); setCloudUi(); }
+  } catch { setStatus("เชื่อม Supabase ไม่สำเร็จ","err"); setCloudUi(); }
+}
+async function sendLoginLink(e) {
+  e.preventDefault(); if (!cloudClient) return;
+  const email=$("authEmail").value.trim();
+  $("authMsg").className="muted"; $("authMsg").textContent="กำลังส่งลิงก์...";
+  $("authSend").disabled=true;
+  try {
+    const { error } = await cloudClient.auth.signInWithOtp({
+      email, options:{ shouldCreateUser:false, emailRedirectTo:location.origin+location.pathname }
+    });
+    if(error) throw error;
+    $("authMsg").className="muted ok";
+    $("authMsg").textContent="ส่งลิงก์แล้ว กรุณาเปิดอีเมลนี้บนอุปกรณ์ที่ต้องการซิงก์";
+  } catch {
+    $("authMsg").className="muted err";
+    $("authMsg").textContent="ส่งลิงก์ไม่ได้ ตรวจอีเมลหรือการตั้งค่า Supabase";
+  } finally { $("authSend").disabled=false; }
+}
+function openAuthDialog() { $("authMsg").textContent=""; $("authDlg").hidden=false; $("authEmail").focus(); }
+function closeAuthDialog() { $("authDlg").hidden=true; }
+$("authForm").onsubmit=sendLoginLink;
+$("authClose").onclick=closeAuthDialog; $("authCancel").onclick=closeAuthDialog;
+$("authDlg").addEventListener("click",e=>{ if(e.target===$("authDlg")) closeAuthDialog(); });
+$("cloudBtn").onclick=async()=>{
+  if(!cloudConfigured()) return;
+  if(cloud) { if(await ask("ออกจากระบบคลาวด์หรือไม่? ข้อมูลในอุปกรณ์นี้จะยังอยู่")) await cloudClient.auth.signOut(); }
+  else openAuthDialog();
+};
+$("analyzeBtn").onclick=analyzeFinance;
+$("aiProvider").value=localStorage.getItem("finance-ai-provider-v1")||"gemini";
+$("aiProvider").addEventListener("change",()=>localStorage.setItem("finance-ai-provider-v1",$("aiProvider").value));
+window.addEventListener("online",()=>{ if(cloud) setStatus("กำลังซิงก์...",""); syncPending(); });
+window.addEventListener("focus",refreshCloudData);
+window.addEventListener("storage",e=>{ if(e.key===KEY&&!cloud){state=load();render();} });
 
 async function putTx(item) {
-  if (!cloud) { const i = state.tx.findIndex(t => t.id === item.id); if (i >= 0) state.tx[i] = item; else state.tx.push(item); save(); render(); return; }
-  const { id, ...body } = item;
-  try { await cloud.txCol.doc(id).set(body); } catch (e) { showWriteError(e); }
+  const i=state.tx.findIndex(t=>t.id===item.id);
+  if(i>=0) state.tx[i]=item; else state.tx.push(item);
+  save(); render(); if(!cloud) return;
+  try { await writeCloudTx(item,false); setStatus("ซิงก์ออนไลน์แล้ว","ok"); }
+  catch { queueCloudOp({kind:"tx",item}); showWriteError(); }
 }
 async function removeTx(id) {
-  if (!cloud) { state.tx = state.tx.filter(t => t.id !== id); save(); render(); return; }
-  try { await cloud.txCol.doc(id).delete(); } catch (e) { showWriteError(e); }
+  const item=state.tx.find(t=>t.id===id);
+  state.tx=state.tx.filter(t=>t.id!==id); save(); render();
+  if(!cloud||!item) return;
+  try { await writeCloudTx(item,true); setStatus("ซิงก์ออนไลน์แล้ว","ok"); }
+  catch { queueCloudOp({kind:"delete",item}); showWriteError(); }
 }
-async function saveProfile(budgets, accounts, ai) {
-  ai = ai || state.ai;
-  if (!cloud) { state.budgets = budgets; state.accounts = accounts; state.ai = ai; save(); render(); return; }
-  try { await cloud.profile.set({ budgets, accounts, ai }); } catch (e) { showWriteError(e); }
+async function saveProfile(budgets,accounts,ai) {
+  state.budgets=cleanBudgets(budgets); state.accounts=cleanAccounts(accounts); state.ai=cleanAi(ai||state.ai);
+  save(); render(); if(!cloud) return;
+  const profile={budgets:state.budgets,accounts:state.accounts,ai:state.ai};
+  try { await writeCloudProfile(profile); setStatus("ซิงก์ออนไลน์แล้ว","ok"); }
+  catch { queueCloudOp({kind:"profile",profile}); showWriteError(); }
 }
-function showWriteError(e) {
-  setStatus(e && e.code === "quota_exceeded" ? "พื้นที่เต็ม บันทึกไม่ได้" : "บันทึกไม่สำเร็จ", "err");
+function showWriteError() {
+  setStatus(navigator.onLine?"บันทึกคลาวด์ไม่สำเร็จ · จะลองซิงก์อีกครั้ง":"ออฟไลน์ · บันทึกในเครื่องแล้ว","err");
 }
-
+function buildAiSummary() {
+  const ym=$("month").value, [year,month]=ym.split("-").map(Number), trend=[];
+  for(let offset=5;offset>=0;offset--){
+    const d=new Date(year,month-1-offset,1), key=d.toLocaleDateString("sv-SE").slice(0,7);
+    const entries=state.tx.filter(t=>t.date.startsWith(key));
+    trend.push({month:key,income:sum(entries,"income"),expense:sum(entries,"expense")});
+  }
+  const monthTx=state.tx.filter(t=>t.date.startsWith(ym)), byCategory={};
+  for(const t of monthTx) if(t.type==="expense") byCategory[t.category]=(byCategory[t.category]||0)+t.amount;
+  const categories=Object.entries(byCategory).map(([category,amount])=>({
+    category,amount:Math.round(amount*100)/100,budget:Number(state.budgets[category]||0)
+  })).sort((a,b)=>b.amount-a.amount).slice(0,12);
+  return {
+    month:ym, income:sum(monthTx,"income"), expense:sum(monthTx,"expense"),
+    net:sum(monthTx,"income")-sum(monthTx,"expense"), categories,
+    budgets:Object.entries(state.budgets).map(([category,amount])=>({category,amount})), trend
+  };
+}
+async function analyzeFinance() {
+  if(!cloud){openAuthDialog();return;}
+  const summary=buildAiSummary();
+  if(!summary.trend.some(m=>m.income||m.expense)){ $("aiResult").textContent="ยังไม่มีรายการในช่วง 6 เดือนนี้ให้วิเคราะห์"; return; }
+  const button=$("analyzeBtn"), result=$("aiResult");
+  button.disabled=true; result.dataset.busy="1"; result.textContent="กำลังวิเคราะห์...";
+  try {
+    const {data,error}=await cloudClient.functions.invoke("finance-analysis",{
+      body:{provider:$("aiProvider").value,summary}
+    });
+    if(error) throw error;
+    const advice=String(data&&data.analysis||"").slice(0,6000);
+    if(!advice) throw new Error("empty result");
+    result.textContent=advice; result.dataset.busy="";
+    state.ai=cleanAi({...state.ai,lastAdvice:advice,lastAt:today()});
+    await saveProfile(state.budgets,state.accounts,state.ai);
+  } catch {
+    result.textContent="วิเคราะห์ไม่สำเร็จ ตรวจว่าตั้งค่า AI API key และฟังก์ชันบน Supabase แล้ว";
+    result.dataset.busy="";
+  } finally { button.disabled=false; setCloudUi(); }
+}
 function ask(msg, okOnly) {
   return new Promise(res => {
-    $("dlgMsg").textContent = msg; $("dlg").hidden = false; $("dlgNo").hidden = !!okOnly; $("dlgYes").focus();
-    const done = v => { $("dlg").hidden = true; $("dlgYes").onclick = $("dlgNo").onclick = null; res(v); };
-    $("dlgYes").onclick = () => done(true); $("dlgNo").onclick = () => done(false);
+    $("dlgMsg").textContent=msg; $("dlg").hidden=false;
+    $("dlgNo").hidden=!!okOnly; $("dlgExtra").hidden=true;
+    $("dlgYes").textContent="ตกลง"; $("dlgNo").textContent="ยกเลิก";
+    const done=v=>{
+      $("dlg").hidden=true;
+      $("dlgYes").onclick=$("dlgNo").onclick=$("dlgExtra").onclick=null;
+      $("dlgYes").textContent="ตกลง"; $("dlgNo").textContent="ยกเลิก";
+      res(v);
+    };
+    $("dlgYes").onclick=()=>done(true); $("dlgNo").onclick=()=>done(false);
+    $("dlgYes").focus();
+  });
+}
+function askCloudChoice() {
+  return new Promise(res=>{
+    $("dlgMsg").textContent="พบข้อมูลทั้งในอุปกรณ์นี้และบนคลาวด์ เลือกชุดข้อมูลที่จะใช้ (ข้อมูลบนคลาวด์จะแทนที่ในอุปกรณ์นี้)";
+    $("dlg").hidden=false; $("dlgYes").textContent="ใช้ข้อมูลคลาวด์";
+    $("dlgNo").textContent="อัปโหลดข้อมูลเครื่อง";
+    $("dlgYes").hidden=false; $("dlgNo").hidden=false; $("dlgExtra").hidden=false;
+    const done=v=>{
+      $("dlg").hidden=true;
+      $("dlgYes").onclick=$("dlgNo").onclick=$("dlgExtra").onclick=null;
+      $("dlgYes").textContent="ตกลง"; $("dlgNo").textContent="ยกเลิก";
+      $("dlgExtra").hidden=true; res(v);
+    };
+    $("dlgYes").onclick=()=>done("cloud");
+    $("dlgNo").onclick=()=>done("local");
+    $("dlgExtra").onclick=()=>done("cancel");
+    $("dlgExtra").focus();
   });
 }
 
@@ -534,7 +814,7 @@ function setType(t) {
 }
 document.querySelectorAll(".seg button").forEach(b => b.onclick = () => setType(b.dataset.type));
 
-$("txForm").onsubmit = e => {
+$("txForm").onsubmit = async e => {
   e.preventDefault();
   $("formMsg").textContent = "";
   const item = {
@@ -554,7 +834,7 @@ $("txForm").onsubmit = e => {
   if (!(item.amount > 0) || !item.account) return;
   const wasEdit = !!editingId;
   resetForm();
-  putTx(item);
+  await putTx(item);
   toast(wasEdit ? "แก้ไขแล้ว ✓" : "บันทึกแล้ว ✓");
 };
 
@@ -584,7 +864,7 @@ function editTx(id) {
 async function deleteTx(id) {
   if (!(await ask("ลบรายการนี้?"))) return;
   if (editingId === id) resetForm();
-  removeTx(id);
+  await removeTx(id);
 }
 
 $("saveBudget").onclick = () => {
@@ -794,7 +1074,7 @@ $("cashAdjust").onclick = async () => {
   if (!(await ask(`เพิ่มรายการปรับยอด ${diff > 0 ? "+" : "−"}${fmt(Math.abs(diff))} บาท ให้ "${accName(id)}"?`))) return;
   cashAccId = id;
   await saveCounts();
-  putTx({ id: newId(), type: diff > 0 ? "income" : "expense", amount: Math.abs(diff), date: today(), account: id,
+  await putTx({ id: newId(), type: diff > 0 ? "income" : "expense", amount: Math.abs(diff), date: today(), account: id,
     category: "ปรับยอด", note: "ปรับยอดตามการนับเงินสด" });
   closeCash(); toast("ปรับยอดแล้ว ✓");
 };
@@ -888,6 +1168,7 @@ $("month").value = today().slice(0, 7);
 setType("expense");
 resetForm();
 render();
+if (state.ai.lastAdvice) $("aiResult").textContent=state.ai.lastAdvice;
 connectCloud();
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
   window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
