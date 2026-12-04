@@ -1,5 +1,5 @@
-const CACHE_NAME = "finance-app-shell-v1";
-const APP_FILES = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg"];
+const CACHE_NAME = "finance-app-shell-v2";
+const APP_FILES = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./cloud-config.js"];
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_FILES)));
@@ -30,6 +30,22 @@ self.addEventListener("fetch", event => {
         return response;
       } catch {
         return (await caches.match("./index.html")) || (await caches.match("./"));
+      }
+    })());
+    return;
+  }
+
+  if (url.pathname.endsWith("/cloud-config.js")) {
+    event.respondWith((async () => {
+      try {
+        const response = await fetch(request);
+        if (response.ok) {
+          const cache = await caches.open(CACHE_NAME);
+          await cache.put(request, response.clone());
+        }
+        return response;
+      } catch {
+        return (await caches.match(request)) || fetch(request);
       }
     })());
     return;
