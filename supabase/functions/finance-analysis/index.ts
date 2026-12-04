@@ -176,7 +176,8 @@ Deno.serve(async (request: Request) => {
     return reply(origin, { analysis: analysis.slice(0, 6000) });
   } catch (error) {
     if (error instanceof SyntaxError) return reply(origin, { error: "invalid_json" }, 400);
-    const message = error instanceof Error ? error.message : "";`n    if (message.startsWith("invalid summary")) return reply(origin, { error: "invalid_summary" }, 400);
+    const message = error instanceof Error ? error.message : "";
+    if (message.startsWith("invalid summary")) return reply(origin, { error: "invalid_summary" }, 400);
     return reply(origin, { error: "analysis_failed" }, 500);
   }
 });
